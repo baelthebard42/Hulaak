@@ -26,15 +26,6 @@ func Env(t *testing.T, key string) string {
 	return v
 }
 
-// KnownBug skips a test that documents a bug which is not fixed yet.
-// Set RUN_KNOWN_BUGS=1 to see it fail. Remove the call when fixing the bug.
-func KnownBug(t *testing.T, reason string) {
-	t.Helper()
-	if os.Getenv("RUN_KNOWN_BUGS") == "" {
-		t.Skip("known bug: " + reason)
-	}
-}
-
 // NATS returns the server URL and a JetStream context with no stream present.
 // The stream name is fixed in the application code, so tests that use NATS take
 // turns through a file lock, even across packages and modules.

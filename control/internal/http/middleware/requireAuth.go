@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -29,7 +30,11 @@ func RequireAuth(next http.Handler) http.Handler {
 			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 				return nil, jwt.ErrSignatureInvalid
 			}
-			return []byte(os.Getenv("JWT_KEY")), nil
+			key := os.Getenv("JWT_SECRET")
+			if key == "" {
+				return nil, errors.New("JWT_SECRET is not set")
+			}
+			return []byte(key), nil
 		})
 
 		if err != nil {

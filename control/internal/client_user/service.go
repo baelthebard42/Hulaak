@@ -58,7 +58,7 @@ func (s *ClientUserService) LoginUser(
 		return "", errors.New("invalid username or password")
 	}
 
-	tokenString, err := utils.GenerateJWTKey(realUser.Client_id, os.Getenv("JWT_KEY"))
+	tokenString, err := utils.GenerateJWTKey(realUser.Client_id, os.Getenv("JWT_SECRET"))
 
 	if err != nil {
 		return "", err

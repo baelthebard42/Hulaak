@@ -114,6 +114,7 @@ func TestDuplicateAndStaleResultsAreIgnored(t *testing.T) {
 		first, second control_nats.DeliveryResultEvent
 	}{
 		"same failure twice":    {result("", false, start), result("", false, start)},
+		"same with nanoseconds": {result("", false, start.Add(1400)), result("", false, start.Add(1400))},
 		"older failure":         {result("", false, start), result("", false, start.Add(-time.Minute))},
 		"failure after success": {result("", true, start), result("", false, start.Add(time.Minute))},
 	} {
@@ -127,8 +128,8 @@ func TestDuplicateAndStaleResultsAreIgnored(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := state(t, db, id)
-			if err := l.HandleDeliveryEvent(context.Background(), tc.second); err == nil {
-				t.Error("second result was accepted")
+			if err := l.HandleDeliveryEvent(context.Background(), tc.second); !errors.Is(err, ErrDuplicateEvent) {
+				t.Errorf("err = %v, want ErrDuplicateEvent", err)
 			}
 			if after := state(t, db, id); after != before {
 				t.Errorf("state changed from %+v to %+v", before, after)
@@ -184,7 +185,6 @@ func TestListenerRecordsPublishedResultAndAcks(t *testing.T) {
 }
 
 func TestDuplicateResultIsAcked(t *testing.T) {
-	testutil.KnownBug(t, "HandleDeliveryEvent never returns the ErrDuplicateEvent that Run checks for, so duplicates are redelivered up to 10 times")
 	db := testutil.DB(t)
 	id := testutil.Delivery(t, db)
 	n, js := connect(t)
@@ -200,7 +200,6 @@ func TestDuplicateResultIsAcked(t *testing.T) {
 }
 
 func TestRetryIsAcceptedWhenWorkerIsNotInUTC(t *testing.T) {
-	testutil.KnownBug(t, "last_attempt_at is TIMESTAMP without time zone, so the UTC offset is lost and later retries look stale")
 	db := testutil.DB(t)
 	id := testutil.Delivery(t, db)
 	l := NewListener(events.NewRepository(db), nil)
@@ -210,5 +209,31 @@ func TestRetryIsAcceptedWhenWorkerIsNotInUTC(t *testing.T) {
 		if err := l.HandleDeliveryEvent(context.Background(), result(id, false, first.Add(time.Duration(i)*time.Minute))); err != nil {
 			t.Fatalf("attempt %d: %v", i+1, err)
 		}
+	}
+}
+
+func TestFailedPublishIsRetriedLater(t *testing.T) {
+	db := testutil.DB(t)
+	testutil.Delivery(t, db)
+	n, js := connect(t)
+	r := NewRunner(outbox.NewRepository(db), n)
+
+	if err := js.DeleteStream(testutil.Stream); err != nil { // nothing accepts the publish
+		t.Fatal(err)
+	}
+	r.processBatch(context.Background(), 50)
+	if c := testutil.Count(t, db, "outbox WHERE status = 'unprocessed'"); c != 1 {
+		t.Fatalf("%d unprocessed rows after a failed publish, want 1", c)
+	}
+
+	if err := n.EnsureStream(testutil.Stream); err != nil {
+		t.Fatal(err)
+	}
+	r.processBatch(context.Background(), 50)
+	if _, err := js.GetLastMsg(testutil.Stream, "webhook.delivery.payload"); err != nil {
+		t.Errorf("not published on retry: %v", err)
+	}
+	if c := testutil.Count(t, db, "outbox"); c != 0 {
+		t.Errorf("outbox has %d rows, want 0", c)
 	}
 }

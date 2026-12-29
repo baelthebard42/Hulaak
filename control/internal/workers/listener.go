@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"time"
 
 	"github.com/baelthebard42/Hulaak/control/internal/events"
 	control_nats "github.com/baelthebard42/Hulaak/control/internal/nats"
 )
+
+var ErrDuplicateEvent = errors.New("duplicate event detected")
 
 type Listener struct {
 	repo *events.Repository
@@ -23,6 +24,10 @@ func NewListener(repo *events.Repository, nats_conn *control_nats.NATS) *Listene
 
 func (l *Listener) HandleDeliveryEvent(ctx context.Context, event control_nats.DeliveryResultEvent) error {
 
+	// The column has no time zone and keeps microseconds. Normalise first, so that
+	// the comparison below sees the same value that gets stored.
+	event.Last_attempt = event.Last_attempt.UTC().Truncate(time.Microsecond)
+
 	deliveryState, err := l.repo.GetDeliveryStateFromDID(ctx, event.Delivery_id)
 
 	if err != nil {
@@ -33,7 +38,7 @@ func (l *Listener) HandleDeliveryEvent(ctx context.Context, event control_nats.D
 	if deliveryState.Status == "success" || deliveryState.Status == "failed" || !event.Last_attempt.After(deliveryState.Last_attempt_at) {
 
 		log.Println("Duplicate event detected...dropping the event.", deliveryState)
-		return fmt.Errorf("Duplicate event detected.")
+		return ErrDuplicateEvent
 	}
 
 	log.Println("Received event for update: (id, success): ", event.Delivery_id, event.Succeeded)
@@ -49,7 +54,6 @@ func (l *Listener) HandleDeliveryEvent(ctx context.Context, event control_nats.D
 }
 
 func (l *Listener) Run(ctx context.Context) {
-	var ErrDuplicateEvent = errors.New("duplicate event detected")
 	ticker := time.NewTicker(time.Second)
 
 	defer ticker.Stop()

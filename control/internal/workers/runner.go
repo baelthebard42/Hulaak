@@ -28,6 +28,8 @@ func (r *Runner) processJob(ctx context.Context, job control_nats.WebhookDeliver
 
 	if err != nil {
 		log.Printf("Error converting webhook data to json: %v", err)
+		r.release(ctx, job.Delivery_id)
+		return
 	}
 
 	log.Println("Publishing event: ", string(job_json))
@@ -35,8 +37,9 @@ func (r *Runner) processJob(ctx context.Context, job control_nats.WebhookDeliver
 	err = r.nats.PublishEvent("webhook.delivery.payload", job_json)
 
 	if err != nil {
-		log.Fatalf("Error sending outbox event to NATS: %v", err)
-		r.repo.MarkAsUnprocessed(ctx, job.Delivery_id) //setting status back to unprocessed if delivery failed
+		log.Printf("Error sending outbox event to NATS: %v", err)
+		r.release(ctx, job.Delivery_id)
+		return
 	}
 
 	err = r.repo.DeleteThisDelivery(ctx, job.Delivery_id)
@@ -47,6 +50,14 @@ func (r *Runner) processJob(ctx context.Context, job control_nats.WebhookDeliver
 
 	return
 
+}
+
+// release sets a claimed row back to unprocessed so that a later batch retries it,
+// even if shutdown has already been requested.
+func (r *Runner) release(ctx context.Context, deliveryID string) {
+	if err := r.repo.MarkAsUnprocessed(context.WithoutCancel(ctx), deliveryID); err != nil {
+		log.Printf("Error returning delivery %v to the outbox: %v", deliveryID, err)
+	}
 }
 
 func (r *Runner) processBatch(ctx context.Context, batch_size int) {
