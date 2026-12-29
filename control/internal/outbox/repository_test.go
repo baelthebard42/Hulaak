@@ -96,6 +96,48 @@ func TestConcurrentClaimsDoNotOverlap(t *testing.T) {
 	}
 }
 
+func TestClaimReclaimsProcessingRowOlderThanFiveMinutes(t *testing.T) {
+	db := testutil.DB(t)
+	id := testutil.Delivery(t, db)
+	repo := NewRepository(db)
+	ctx := context.Background()
+
+	if jobs, err := repo.ClaimOutboxBatch(ctx, 10); err != nil || len(jobs) != 1 {
+		t.Fatalf("initial claim = %+v, err=%v", jobs, err)
+	}
+	testutil.Exec(t, db, `UPDATE outbox SET claimed_at = now() - interval '6 minutes' WHERE delivery_id = $1`, id)
+
+	jobs, err := repo.ClaimOutboxBatch(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || jobs[0].Delivery_id != id {
+		t.Errorf("got %+v, want stale processing row %s claimed again", jobs, id)
+	}
+}
+
+func TestClaimDoesNotReclaimRecentlyClaimedProcessingRow(t *testing.T) {
+	db := testutil.DB(t)
+	id := testutil.Delivery(t, db)
+	// An old row claimed recently must not be reclaimed based on created_at.
+	testutil.Exec(t, db, `UPDATE outbox SET created_at = now() - interval '1 hour' WHERE delivery_id = $1`, id)
+	repo := NewRepository(db)
+	ctx := context.Background()
+
+	if jobs, err := repo.ClaimOutboxBatch(ctx, 10); err != nil || len(jobs) != 1 {
+		t.Fatalf("initial claim = %+v, err=%v", jobs, err)
+	}
+	testutil.Exec(t, db, `UPDATE outbox SET claimed_at = now() - interval '4 minutes' WHERE delivery_id = $1`, id)
+
+	jobs, err := repo.ClaimOutboxBatch(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 {
+		t.Errorf("recently claimed row was handed out again: %+v", jobs)
+	}
+}
+
 func TestMarkAsUnprocessedMakesRowClaimableAgain(t *testing.T) {
 	db := testutil.DB(t)
 	id := testutil.Delivery(t, db)
