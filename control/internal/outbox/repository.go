@@ -25,13 +25,13 @@ func (r *Repository) ClaimOutboxBatch(ctx context.Context, batch_size int) ([]co
 
 	rows, err := tx.QueryContext(ctx, `
 		UPDATE outbox
-		SET status = 'processing'
-		   
+		SET status = 'processing',
+			claimed_at = now()
 		WHERE id IN (
 			SELECT id
 			FROM outbox
-			WHERE status='unprocessed'
-			  
+			WHERE status = 'unprocessed'
+			   OR (status = 'processing' AND COALESCE(claimed_at, created_at) < now() - interval '5 minutes')
 			ORDER BY created_at
 			FOR UPDATE SKIP LOCKED
 			LIMIT $1
