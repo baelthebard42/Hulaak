@@ -1,0 +1,173 @@
+# Turns an issue into a pull request with OpenCode.
+#
+# Starts when the repository owner opens an issue, or comments "/oc" on any issue.
+# Text after "/oc" is passed on as extra instructions. Nobody else can start it.
+#
+# The job that runs the model has no write access to GitHub. A separate job, which
+# never runs project code, pushes the result and opens the pull request.
+name: agent
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: agent-issue-${{ github.event.issue.number }}
+
+env:
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  ISSUE: ${{ github.event.issue.number }}
+
+jobs:
+  announce:
+    if: >-
+      github.event.sender.login == github.repository_owner &&
+      (github.event_name == 'issues' ||
+       (!github.event.issue.pull_request &&
+        (github.event.comment.body == '/oc' ||
+         startsWith(github.event.comment.body, '/oc ') ||
+         startsWith(github.event.comment.body, format('/oc{0}', fromJSON('"\n"'))) ||
+         startsWith(github.event.comment.body, format('/oc{0}', fromJSON('"\r"'))))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Link to the live log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue comment "$ISSUE" --body "Agent started. [Follow the live log]($RUN_URL)."
+
+  agent:
+    needs: announce
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      has_changes: ${{ steps.collect.outputs.has_changes }}
+      checks: ${{ steps.checks.outcome }}
+    env:
+      OUT: /tmp/agent-out
+      MODEL: opencode/deepseek-v4.1-flash-free
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.25.x"
+          cache-dependency-path: "*/go.sum"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli@2.6.7
+      - name: Record starting point
+        id: base
+        run: |
+          mkdir -p "$OUT"
+          git config user.name "hulaak-agent"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Start test services
+        run: make test-up
+
+      # The issue text comes from the event, so edits made after approval are not seen.
+      - name: Write prompt
+        run: python3 .github/agent/prompt.py "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/prompt.md"
+
+      - name: Run agent
+        shell: bash
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          set -o pipefail
+          timeout --kill-after=30s 40m opencode run --standalone --auto --thinking \
+            --model "$MODEL" "$(cat "$RUNNER_TEMP/prompt.md")" < /dev/null 2>&1 | tee "$OUT/transcript.txt"
+
+      - name: Collect commits
+        id: collect
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          git add --all
+          git diff --cached --quiet || git commit --quiet --message "Add remaining agent changes"
+          if [ "$(git rev-parse HEAD)" = "$BASE" ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            git format-patch --quiet --binary --output-directory "$OUT/patches" "$BASE"
+            git diff --stat "$BASE" HEAD >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Independent of whatever the agent says about its own test run.
+      - name: Run all checks
+        id: checks
+        if: steps.collect.outputs.has_changes == 'true'
+        continue-on-error: true
+        run: make check
+
+      # Artifacts and pull requests on this repository are public.
+      - name: Stop if the key leaked into the output
+        id: leak
+        if: always()
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "::error::The OPENCODE_API_KEY secret is not set"
+            exit 1
+          fi
+          if grep -rqF -- "$OPENCODE_API_KEY" "$OUT"; then
+            echo "::error::Output contains the API key and was discarded. Revoke the key."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.leak.outcome == 'success'
+        with:
+          name: agent-output
+          path: /tmp/agent-out
+          if-no-files-found: ignore
+
+  publish:
+    needs: [announce, agent]
+    if: always() && needs.announce.result == 'success' && needs.agent.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Report failure
+        if: needs.agent.result != 'success'
+        run: gh issue comment "$ISSUE" --body "The agent run failed, so there is no pull request. [See the log]($RUN_URL). Comment \`/oc\` to try again."
+      - uses: actions/checkout@v7
+        if: needs.agent.result == 'success'
+        with:
+          ref: ${{ needs.agent.outputs.base }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        if: needs.agent.result == 'success'
+        with:
+          name: agent-output
+          path: /tmp/agent-out
+      - name: Publish result
+        if: needs.agent.result == 'success'
+        env:
+          HAS_CHANGES: ${{ needs.agent.outputs.has_changes }}
+          CHECKS: ${{ needs.agent.outputs.checks }}
+          BRANCH: agent/issue-${{ github.event.issue.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash .github/agent/publish.sh /tmp/agent-out

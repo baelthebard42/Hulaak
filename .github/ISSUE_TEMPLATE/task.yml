@@ -1,0 +1,28 @@
+name: Task
+description: A bug or change. The agent works from exactly what is written here.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong or missing, and where. Include errors and file names if you know them.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Behaviour that must be true afterwards.
+      placeholder: "- An event claimed by a crashed process is published within 5 minutes"
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests expected
+      placeholder: "- Integration test: a row left in processing is claimed again"
+  - type: textarea
+    id: limits
+    attributes:
+      label: Out of scope
+      description: Anything that must not change.
