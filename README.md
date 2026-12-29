@@ -98,7 +98,7 @@ All tables live in the Control plane's Postgres database (see `control/database/
   - SameSite: Lax
 
 Token validation checks:
-- Signature → HMAC using environment variable `JWT_KEY`
+- Signature → HMAC using environment variable `JWT_SECRET`
 - Expiration → `exp` claim
 - Subject → `sub` claim is used as `userID`
 

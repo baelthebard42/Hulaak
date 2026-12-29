@@ -1,12 +1,17 @@
 package utils
 
 import (
+	"errors"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
 func GenerateJWTKey(subject string, signingKey string) (string, error) {
+
+	if signingKey == "" {
+		return "", errors.New("JWT signing key is empty")
+	}
 
 	claims := jwt.RegisteredClaims{
 		Subject:   subject,

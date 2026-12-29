@@ -29,7 +29,7 @@ func (s *EventService) PostEvent(ctx context.Context, event_type string, event_s
 	}
 
 	e, err := s.repository.PostEvent(ctx, *e)
-	fmt.Println("error is: %v", err)
+	fmt.Printf("error is: %v\n", err)
 
 	if err != nil {
 		return nil, err
