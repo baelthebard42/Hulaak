@@ -20,14 +20,14 @@ func main() {
 	NATS, err := worker_nats.NewNATSConnection(cfg.NATSConnectionString)
 
 	if err != nil {
-		log.Println("error connecting to NATS client %v", err)
+		log.Printf("error connecting to NATS client %v", err)
 		return
 	}
 
 	sub, err := NATS.SubscribeWithDurableConsumer("webhook.delivery.payload", "worker-destination", "DELIVERIES")
 
 	if err != nil {
-		log.Println("error subscribing to events: %v", err)
+		log.Printf("error subscribing to events: %v", err)
 		return
 	}
 
@@ -41,19 +41,19 @@ func main() {
 		}
 
 		for _, msg := range msgs {
-			log.Println("Received delivery event: %v", string(msg.Data))
+			log.Printf("Received delivery event: %v", string(msg.Data))
 
 			var webhook worker_nats.WebhookReceiveEvent
 
 			err := json.Unmarshal(msg.Data, &webhook)
 
 			if err != nil {
-				log.Println("error marshalling received event: %v", err)
+				log.Printf("error marshalling received event: %v", err)
 				continue
 			}
 
 			if err != nil {
-				log.Println("error fetching delivery details: %v", err)
+				log.Printf("error fetching delivery details: %v", err)
 				continue
 			}
 
@@ -65,7 +65,7 @@ func main() {
 
 			err = utils.PublishDeliveryState(webhook, NATS, last_attempt_at, delivery_error) //need to make this robust (some mechanism to ensure this is sent to NATS later even if the NATS service is down)
 			if err != nil {
-				log.Println("error updating delivery status: %v", err)
+				log.Printf("error updating delivery status: %v", err)
 			}
 
 			// if delivery_error != nil {
@@ -73,7 +73,7 @@ func main() {
 			// 	continue
 			// }
 
-			log.Println("Webhook ", webhook.Delivery_id, " sent successfully to destination!!\n")
+			log.Println("Webhook ", webhook.Delivery_id, " sent successfully to destination!!")
 
 			msg.Ack() //acknowledgement to NATS that webhook is received by receiver
 

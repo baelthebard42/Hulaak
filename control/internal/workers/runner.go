@@ -27,7 +27,7 @@ func (r *Runner) processJob(ctx context.Context, job control_nats.WebhookDeliver
 	//fmt.Println("processing this job: %v", string(job_json))
 
 	if err != nil {
-		log.Println("Error converting webhook data to json: %v", err)
+		log.Printf("Error converting webhook data to json: %v", err)
 	}
 
 	log.Println("Publishing event: ", string(job_json))
@@ -35,14 +35,14 @@ func (r *Runner) processJob(ctx context.Context, job control_nats.WebhookDeliver
 	err = r.nats.PublishEvent("webhook.delivery.payload", job_json)
 
 	if err != nil {
-		log.Fatalln("Error sending outbox event to NATS: %v", err)
+		log.Fatalf("Error sending outbox event to NATS: %v", err)
 		r.repo.MarkAsUnprocessed(ctx, job.Delivery_id) //setting status back to unprocessed if delivery failed
 	}
 
 	err = r.repo.DeleteThisDelivery(ctx, job.Delivery_id)
 
 	if err != nil {
-		log.Println("Error deleting published delivery: %v", err)
+		log.Printf("Error deleting published delivery: %v", err)
 	}
 
 	return

@@ -38,7 +38,7 @@ func NewDBConnection(connection_string string) (*sql.DB, error) {
 			log.Println("Connecting to database...")
 			postgres, err = NewPostgres(connection_string)
 			if err != nil {
-				log.Println("failed to connect to DB, retrying: %v", err)
+				log.Printf("failed to connect to DB, retrying: %v", err)
 			}
 			return err
 		},
@@ -46,7 +46,7 @@ func NewDBConnection(connection_string string) (*sql.DB, error) {
 		retry.Attempts(10),
 	)
 	if err != nil {
-		log.Fatalln("could not connect to DB: %v", err)
+		log.Fatalf("could not connect to DB: %v", err)
 		return nil, err
 	}
 
@@ -126,14 +126,14 @@ func SendWebhook(webhook worker_nats.WebhookReceiveEvent) error {
 	payload, err := json.Marshal(webhook)
 
 	if err != nil {
-		log.Println("error converting webhook event to json: %v", err)
+		log.Printf("error converting webhook event to json: %v", err)
 		return err
 	}
 
 	req, err := http.NewRequest("POST", webhook.Endpoint, bytes.NewBuffer(payload))
 
 	if err != nil {
-		log.Println("error creating HTTP request: %v", err)
+		log.Printf("error creating HTTP request: %v", err)
 		return err
 	}
 
@@ -146,7 +146,7 @@ func SendWebhook(webhook worker_nats.WebhookReceiveEvent) error {
 	resp, err := client.Do(req)
 
 	if err != nil {
-		log.Println("error sending hTTP request: %v", err)
+		log.Printf("error sending hTTP request: %v", err)
 		return err
 	}
 

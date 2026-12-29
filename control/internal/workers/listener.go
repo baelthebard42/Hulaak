@@ -81,7 +81,7 @@ func (l *Listener) Run(ctx context.Context) {
 				err := json.Unmarshal(msg.Data, &event)
 
 				if err != nil {
-					log.Println("error marshalling received event: %v", err)
+					log.Printf("error marshalling received event: %v", err)
 					continue
 				}
 

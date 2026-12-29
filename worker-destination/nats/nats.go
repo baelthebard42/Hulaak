@@ -73,7 +73,7 @@ func (n *NATS) EnsureStream(streamName string) error {
 	}
 
 	if err == nats.ErrStreamNotFound {
-		log.Println("Stream not %v found, creating it...", streamName)
+		log.Printf("Stream %v not found, creating it...", streamName)
 		_, err = js.AddStream(&nats.StreamConfig{
 			Name:     streamName,
 			Subjects: []string{"webhook.>"},
@@ -129,14 +129,14 @@ func (n *NATS) SubscribeWithDurableConsumer(subject string, durableConsumerName 
 	err = n.EnsureStream(streamName)
 
 	if err != nil {
-		log.Fatalln("Error ensuring stream: %v", err)
+		log.Fatalf("Error ensuring stream: %v", err)
 		return nil, err
 	}
 
 	err = n.EnsureConsumer(streamName, durableConsumerName, subject)
 
 	if err != nil {
-		log.Fatalln("Error ensuring consumer: %v", err)
+		log.Fatalf("Error ensuring consumer: %v", err)
 		return nil, err
 	}
 
@@ -148,7 +148,7 @@ func (n *NATS) SubscribeWithDurableConsumer(subject string, durableConsumerName 
 
 	if err != nil {
 
-		log.Fatalln("error pulling subscription: %v", err)
+		log.Fatalf("error pulling subscription: %v", err)
 		return nil, err
 
 	}

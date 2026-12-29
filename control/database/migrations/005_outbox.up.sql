@@ -1,6 +1,6 @@
 -- +migrate Up
 
-DROP TYPE delivery_status_nats;
+DROP TYPE IF EXISTS delivery_status_nats;
 CREATE TYPE delivery_status_nats AS ENUM(
   'unprocessed', 'processing'
 );
