@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/baelthebard42/Hulaak/control/internal/testutil"
+	"github.com/baelthebard42/Hulaak/control/internal/utils"
 	"github.com/google/uuid"
 )
 
@@ -29,7 +30,7 @@ func setup(t *testing.T) (*sql.DB, *Repository, string) {
 
 func registerEndpoint(t *testing.T, repo *Repository, user string) {
 	t.Helper()
-	ctx := context.WithValue(context.Background(), "userID", user) // key set by middleware.RequireAuth
+	ctx := utils.WithUserID(context.Background(), user)
 	if err := repo.PostEndpoint(ctx, "shop", "order.created", "http://example.test/hook"); err != nil {
 		t.Fatal(err)
 	}
@@ -86,4 +87,43 @@ func TestPostEventRollsBackWhenOutboxInsertFails(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 	assertCounts(t, db, 0)
+}
+
+func TestPostEndpointStoresEndpointForContextUser(t *testing.T) {
+	db, repo, user := setup(t)
+	ctx := utils.WithUserID(context.Background(), user)
+
+	if err := repo.PostEndpoint(ctx, "shop", "order.created", "https://example.test/hook"); err != nil {
+		t.Fatal(err)
+	}
+
+	var source, destination, eventType, endpoint string
+	err := db.QueryRow(`SELECT source::text, destination_reference, event_type, endpoint_url
+		FROM endpoints`).Scan(&source, &destination, &eventType, &endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source != user || destination != "shop" || eventType != "order.created" || endpoint != "https://example.test/hook" {
+		t.Errorf("got source=%s destination=%s event_type=%s endpoint=%s", source, destination, eventType, endpoint)
+	}
+}
+
+func TestPostEndpointRequiresTypedUserID(t *testing.T) {
+	db, repo, user := setup(t)
+
+	contexts := map[string]context.Context{
+		"missing":    context.Background(),
+		"string key": context.WithValue(context.Background(), "userID", user),
+	}
+	for name, ctx := range contexts {
+		t.Run(name, func(t *testing.T) {
+			err := repo.PostEndpoint(ctx, "shop", "order.created", "https://example.test/hook")
+			if !errors.Is(err, ErrMissingUserID) {
+				t.Errorf("err = %v, want ErrMissingUserID", err)
+			}
+		})
+	}
+	if got := testutil.Count(t, db, "endpoints"); got != 0 {
+		t.Errorf("endpoints has %d rows, want 0", got)
+	}
 }

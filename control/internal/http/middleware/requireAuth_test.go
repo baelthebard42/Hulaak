@@ -42,7 +42,7 @@ func TestRequireAuth(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var user any
 			h := RequireAuth(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				user = r.Context().Value("userID")
+				user, _ = utils.UserIDFromContext(r.Context())
 			}))
 			req := httptest.NewRequest(http.MethodPost, "/events", nil)
 			if tc.token != "" {
@@ -56,6 +56,39 @@ func TestRequireAuth(t *testing.T) {
 			}
 			if !tc.allow && (user != nil || rec.Code < 400) {
 				t.Errorf("request got through: userID = %v, status = %d", user, rec.Code)
+			}
+		})
+	}
+}
+
+func TestInvalidClaimsAreRejected(t *testing.T) {
+	t.Setenv("JWT_SECRET", "right-key")
+
+	for name, claims := range map[string]jwt.MapClaims{
+		"missing sub": {"exp": time.Now().Add(time.Hour).Unix()},
+		"non-string sub": {
+			"sub": 42,
+			"exp": time.Now().Add(time.Hour).Unix(),
+		},
+		"missing exp": {"sub": "user-1"},
+		"non-number exp": {
+			"sub": "user-1",
+			"exp": "tomorrow",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("right-key"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/events", nil)
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: token})
+			rec := httptest.NewRecorder()
+			RequireAuth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("request with invalid claims was accepted")
+			})).ServeHTTP(rec, req)
+			if rec.Code < 400 {
+				t.Errorf("status = %d, want error", rec.Code)
 			}
 		})
 	}

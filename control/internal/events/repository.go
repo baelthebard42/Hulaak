@@ -3,13 +3,17 @@ package events
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
 
 	control_nats "github.com/baelthebard42/Hulaak/control/internal/nats"
+	"github.com/baelthebard42/Hulaak/control/internal/utils"
 	"github.com/google/uuid"
 )
+
+var ErrMissingUserID = errors.New("missing user ID in context")
 
 type DeliveryState struct {
 	Delivery_id     string
@@ -28,21 +32,6 @@ func NewRepository(db *sql.DB) *Repository {
 }
 
 func (r *Repository) PostEvent(ctx context.Context, e Event) (*Event, error) {
-
-	// err := r.db.QueryRowContext(ctx,
-	// 	`INSERT INTO events
-	// 	(event_id, event_type, event_source, event_destination, payload)
-	// 	 VALUES ($1, $2, $3, $4, $5)
-	//  RETURNING received_at
-	// 	`,
-	// 	e.Event_ID,
-	// 	e.Event_Type,
-	// 	e.Event_Source,
-	// 	e.Event_Destination,
-	// 	e.Payload,
-	// ).Scan(
-	// 	&e.Received_At,
-	// )
 
 	//first check if a corresponding endpoint exists on the database for the event_destination, event_type
 
@@ -123,7 +112,10 @@ func (r *Repository) PostEvent(ctx context.Context, e Event) (*Event, error) {
 
 func (r *Repository) PostEndpoint(ctx context.Context, destination_ref string, event_type string, endpoint string) error {
 
-	userID := ctx.Value("userID")
+	userID, ok := utils.UserIDFromContext(ctx)
+	if !ok {
+		return ErrMissingUserID
+	}
 
 	_, err := r.db.ExecContext(ctx,
 		`INSERT INTO endpoints

@@ -3,7 +3,6 @@ package events
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -29,8 +28,6 @@ func (s *EventService) PostEvent(ctx context.Context, event_type string, event_s
 	}
 
 	e, err := s.repository.PostEvent(ctx, *e)
-	fmt.Printf("error is: %v\n", err)
-
 	if err != nil {
 		return nil, err
 	}
