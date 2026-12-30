@@ -1,13 +1,13 @@
 package middleware
 
 import (
-	"context"
 	"errors"
 	"log"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/baelthebard42/Hulaak/control/internal/utils"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -51,15 +51,24 @@ func RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		if float64(time.Now().Unix()) > claims["exp"].(float64) {
+		exp, ok := claims["exp"].(float64)
+		if !ok {
+			http.Error(w, "invalid token claims", http.StatusUnauthorized)
+			return
+		}
+		if float64(time.Now().Unix()) > exp {
 
 			http.Error(w, "Token is expired. Please try again with new token", http.StatusBadRequest)
 			return
 
 		}
-		userID := claims["sub"].(string)
+		userID, ok := claims["sub"].(string)
+		if !ok || userID == "" {
+			http.Error(w, "invalid token claims", http.StatusUnauthorized)
+			return
+		}
 
-		ctx := context.WithValue(r.Context(), "userID", userID)
+		ctx := utils.WithUserID(r.Context(), userID)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 

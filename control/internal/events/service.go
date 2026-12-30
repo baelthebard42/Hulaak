@@ -3,7 +3,6 @@ package events
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -29,8 +28,6 @@ func (s *EventService) PostEvent(ctx context.Context, event_type string, event_s
 	}
 
 	e, err := s.repository.PostEvent(ctx, *e)
-	fmt.Printf("error is: %v\n", err)
-
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +37,13 @@ func (s *EventService) PostEvent(ctx context.Context, event_type string, event_s
 }
 
 func (s *EventService) PostEndpoint(ctx context.Context, destination_ref string, event_type string, endpoint string) error {
-	err := s.repository.PostEndpoint(ctx, destination_ref, event_type, endpoint)
+	return s.repository.PostEndpoint(ctx, destination_ref, event_type, endpoint)
+}
 
-	return err
+func (s *EventService) ListEndpoints(ctx context.Context) ([]Endpoint, error) {
+	return s.repository.ListEndpoints(ctx)
+}
+
+func (s *EventService) DeleteEndpoint(ctx context.Context, destination_ref string, event_type string) error {
+	return s.repository.DeleteEndpoint(ctx, destination_ref, event_type)
 }
