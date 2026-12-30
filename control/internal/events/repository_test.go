@@ -127,3 +127,81 @@ func TestPostEndpointRequiresTypedUserID(t *testing.T) {
 		t.Errorf("endpoints has %d rows, want 0", got)
 	}
 }
+
+func TestPostEndpointDuplicateReturnsErrEndpointExists(t *testing.T) {
+	db, repo, user := setup(t)
+	ctx := utils.WithUserID(context.Background(), user)
+	registerEndpoint(t, repo, user)
+
+	err := repo.PostEndpoint(ctx, "shop", "order.created", "https://example.test/other")
+	if !errors.Is(err, ErrEndpointExists) {
+		t.Errorf("err = %v, want ErrEndpointExists", err)
+	}
+	if got := testutil.Count(t, db, "endpoints"); got != 1 {
+		t.Errorf("endpoints has %d rows, want 1", got)
+	}
+}
+
+func TestListEndpointsReturnsOnlyContextUsersEndpoints(t *testing.T) {
+	db, repo, user := setup(t)
+	other := testutil.User(t, db)
+	ctx := utils.WithUserID(context.Background(), user)
+	otherCtx := utils.WithUserID(context.Background(), other)
+
+	if err := repo.PostEndpoint(ctx, "zshop", "order.paid", "https://example.test/z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.PostEndpoint(ctx, "ashop", "order.created", "https://example.test/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.PostEndpoint(otherCtx, "shop", "order.created", "https://example.test/other"); err != nil {
+		t.Fatal(err)
+	}
+
+	endpoints, err := repo.ListEndpoints(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(endpoints) != 2 {
+		t.Fatalf("got %d endpoints, want 2: %+v", len(endpoints), endpoints)
+	}
+	if endpoints[0].Destination_Ref != "ashop" || endpoints[0].Event_Type != "order.created" || endpoints[0].Endpoint != "https://example.test/a" {
+		t.Errorf("first endpoint = %+v", endpoints[0])
+	}
+	if endpoints[1].Destination_Ref != "zshop" || endpoints[1].Event_Type != "order.paid" || endpoints[1].Endpoint != "https://example.test/z" {
+		t.Errorf("second endpoint = %+v", endpoints[1])
+	}
+
+	if _, err := repo.ListEndpoints(context.Background()); !errors.Is(err, ErrMissingUserID) {
+		t.Errorf("missing user err = %v, want ErrMissingUserID", err)
+	}
+}
+
+func TestDeleteEndpointOnlyDeletesContextUsersEndpoint(t *testing.T) {
+	db, repo, user := setup(t)
+	other := testutil.User(t, db)
+	ctx := utils.WithUserID(context.Background(), user)
+	otherCtx := utils.WithUserID(context.Background(), other)
+	registerEndpoint(t, repo, user)
+
+	if err := repo.DeleteEndpoint(otherCtx, "shop", "order.created"); !errors.Is(err, ErrEndpointNotFound) {
+		t.Errorf("other user delete err = %v, want ErrEndpointNotFound", err)
+	}
+	if got := testutil.Count(t, db, "endpoints"); got != 1 {
+		t.Errorf("endpoints has %d rows after other user delete, want 1", got)
+	}
+
+	if err := repo.DeleteEndpoint(context.Background(), "shop", "order.created"); !errors.Is(err, ErrMissingUserID) {
+		t.Errorf("missing user delete err = %v, want ErrMissingUserID", err)
+	}
+
+	if err := repo.DeleteEndpoint(ctx, "shop", "order.created"); err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Count(t, db, "endpoints"); got != 0 {
+		t.Errorf("endpoints has %d rows after delete, want 0", got)
+	}
+	if err := repo.DeleteEndpoint(ctx, "shop", "order.created"); !errors.Is(err, ErrEndpointNotFound) {
+		t.Errorf("repeat delete err = %v, want ErrEndpointNotFound", err)
+	}
+}

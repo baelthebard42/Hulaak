@@ -10,3 +10,10 @@ type Event struct {
 	Payload           json.RawMessage `json:"payload"`
 	Received_At       string          `json:"received_at"`
 }
+
+type Endpoint struct {
+	Endpoint_ID     string `json:"endpoint_id"`
+	Destination_Ref string `json:"destination_ref"`
+	Event_Type      string `json:"event_type"`
+	Endpoint        string `json:"endpoint"`
+}

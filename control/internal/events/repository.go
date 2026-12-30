@@ -11,9 +11,14 @@ import (
 	control_nats "github.com/baelthebard42/Hulaak/control/internal/nats"
 	"github.com/baelthebard42/Hulaak/control/internal/utils"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
-var ErrMissingUserID = errors.New("missing user ID in context")
+var (
+	ErrMissingUserID    = errors.New("missing user ID in context")
+	ErrEndpointExists   = errors.New("endpoint already exists")
+	ErrEndpointNotFound = errors.New("endpoint not found")
+)
 
 type DeliveryState struct {
 	Delivery_id     string
@@ -124,8 +129,72 @@ func (r *Repository) PostEndpoint(ctx context.Context, destination_ref string, e
 		`,
 		uuid.New().String(), destination_ref, userID, event_type, endpoint,
 	)
+	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return ErrEndpointExists
+		}
+		return err
+	}
 
-	return err
+	return nil
+}
+
+func (r *Repository) ListEndpoints(ctx context.Context) ([]Endpoint, error) {
+	userID, ok := utils.UserIDFromContext(ctx)
+	if !ok {
+		return nil, ErrMissingUserID
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT endpoint_id, destination_reference, event_type, endpoint_url
+		FROM endpoints
+		WHERE source = $1
+		ORDER BY destination_reference, event_type
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	endpoints := make([]Endpoint, 0)
+	for rows.Next() {
+		var e Endpoint
+		if err := rows.Scan(&e.Endpoint_ID, &e.Destination_Ref, &e.Event_Type, &e.Endpoint); err != nil {
+			return nil, err
+		}
+		endpoints = append(endpoints, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return endpoints, nil
+}
+
+func (r *Repository) DeleteEndpoint(ctx context.Context, destination_ref string, event_type string) error {
+	userID, ok := utils.UserIDFromContext(ctx)
+	if !ok {
+		return ErrMissingUserID
+	}
+
+	result, err := r.db.ExecContext(ctx, `
+		DELETE FROM endpoints
+		WHERE destination_reference = $1 AND event_type = $2 AND source = $3
+	`, destination_ref, event_type, userID)
+	if err != nil {
+		return err
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrEndpointNotFound
+	}
+
+	return nil
 }
 
 func (r *Repository) UpdateAfterEvent(ctx context.Context, event control_nats.DeliveryResultEvent) error {
